@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+import "laptoplink/v1/files.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+// Send links and files between the phone and the laptop.
+service Inbox {
+  rpc SendLink(Link) returns (Ack);                              // phone -> laptop; opens or saves the link
+  rpc Receive(stream UploadChunk) returns (UploadReply);         // phone -> laptop file; needs approval; saved in the inbox folder only
+  rpc Subscribe(Empty) returns (stream InboxItem);               // laptop -> phone; pending items first, then live
+  rpc Fetch(FetchRequest) returns (stream FileChunk);            // laptop -> phone file download
+}
+
+message Link {
+  string url = 1;   // http or https only
+}
+
+message InboxItem {
+  string id = 1;
+  enum Kind { KIND_UNSPECIFIED = 0; LINK = 1; FILE = 2; }
+  Kind kind = 2;
+  string name = 3;    // file name, or the link text
+  string url = 4;     // for LINK
+  int64 size = 5;     // for FILE
+  int64 unix_time = 6;
+}
+
+message FetchRequest {
+  string id = 1;
+}

@@ -1,0 +1,7 @@
+{
+  "uuid": "laptoplink@local",
+  "name": "LaptopLink",
+  "description": "Quick Settings toggle to switch the phone link (laptoplink agent) on and off, with shortcuts to the Control Center.",
+  "shell-version": ["49", "50", "51"],
+  "url": ""
+}

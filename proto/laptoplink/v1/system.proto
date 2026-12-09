@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+service System {
+  rpc Ping(Empty) returns (PingReply);
+  rpc Status(Empty) returns (StatusReply);
+  rpc Lock(Empty) returns (Ack);
+  rpc Unlock(Empty) returns (Ack);     // needs fingerprint approval (metadata)
+  rpc Suspend(Empty) returns (Ack);
+  rpc Poweroff(Empty) returns (Ack);   // needs fingerprint approval (metadata)
+}
+
+message PingReply {
+  string hostname = 1;
+  string version = 2;
+  int64 unix_time = 3;
+}
+
+message StatusReply {
+  int32 battery_percent = 1;      // -1 when there is no battery
+  bool charging = 2;
+  double load1 = 3;
+  double load5 = 4;
+  double load15 = 5;
+  int64 uptime_seconds = 6;
+  int64 mem_total_kb = 7;
+  int64 mem_available_kb = 8;
+}
+
+service Media {
+  rpc GetState(Empty) returns (MediaState);
+  rpc Control(MediaCommand) returns (MediaState);
+  rpc SetVolume(VolumeRequest) returns (MediaState);   // the player's own volume
+  rpc Seek(SeekRequest) returns (MediaState);
+}
+
+message MediaCommand {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    PLAY_PAUSE = 1;
+    PLAY = 2;
+    PAUSE = 3;
+    NEXT = 4;
+    PREVIOUS = 5;
+    STOP = 6;
+  }
+  Action action = 1;
+}
+
+message VolumeRequest {
+  double volume = 1;   // 0.0 to 1.0
+}
+
+message MediaState {
+  bool has_player = 1;
+  string player = 2;
+  string status = 3;   // Playing, Paused, Stopped
+  string title = 4;
+  string artist = 5;
+  string album = 6;
+  double volume = 7;
+  double position_seconds = 8;
+  double length_seconds = 9;
+}
+
+message SeekRequest {
+  double position_seconds = 1;
+}
+
+service Clipboard {
+  rpc Get(Empty) returns (ClipboardContent);
+  rpc Set(ClipboardContent) returns (Ack);
+}
+
+message ClipboardContent {
+  string text = 1;
+}
+
+service Commands {
+  rpc List(Empty) returns (CommandList);
+  rpc Run(RunRequest) returns (RunReply);   // approval needed unless the command is marked safe
+}
+
+message CommandInfo {
+  string name = 1;
+  string description = 2;
+  bool safe = 3;
+}
+
+message CommandList {
+  repeated CommandInfo commands = 1;
+}
+
+message RunRequest {
+  string name = 1;   // a name from the config file, never free-form input
+}
+
+message RunReply {
+  int32 exit_code = 1;
+  string output = 2;   // combined stdout and stderr, truncated to 64 KiB
+}
+
+service Notifications {
+  rpc Subscribe(Empty) returns (stream NotificationEvent);
+}
+
+message NotificationEvent {
+  string app = 1;
+  string summary = 2;
+  string body = 3;
+  int64 unix_time = 4;
+}

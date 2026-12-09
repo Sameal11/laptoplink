@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""LaptopLink: native window for the agent (GTK4 + libadwaita). No browser, closes completely when you close it.
+Needs: python-gobject, gtk4, libadwaita (all part of a normal GNOME install on Arch)."""
+import json, os, subprocess, sys, threading, time, urllib.request, urllib.error
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+DATA = os.environ.get("LAPTOPLINK_DATA_DIR") or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "laptoplink")
+UNIT = "laptoplink-agent.service"
+
+
+def agent_active():
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0
+
+
+def ensure_agent():
+    if not agent_active():
+        subprocess.run(["systemctl", "--user", "start", UNIT])
+    for _ in range(50):
+        if os.path.exists(os.path.join(DATA, "ui.addr")) and os.path.exists(os.path.join(DATA, "ui.token")):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+class Api:
+    def __init__(self):
+        self.base = "http://" + open(os.path.join(DATA, "ui.addr")).read().strip()
+        self.token = open(os.path.join(DATA, "ui.token")).read().strip()
+
+    def call(self, path, method="GET", body=None, raw=False, data=None, ctype=None):
+        h = {"Authorization": "Bearer " + self.token}
+        if body is not None:
+            data = json.dumps(body).encode()
+            ctype = "application/json"
+        if ctype:
+            h["Content-Type"] = ctype
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                out = r.read()
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error", str(e))
+            except Exception:
+                msg = str(e)
+            raise RuntimeError(msg)
+        return out if raw else (json.loads(out) if out else {})
+
+
+def bg(fn, done):
+    """Run fn in a thread, then done(result, error) on the UI thread."""
+    def run():
+        try:
+            r, e = fn(), None
+        except Exception as ex:  # noqa
+            r, e = None, str(ex)
+        GLib.idle_add(done, r, e)
+    threading.Thread(target=run, daemon=True).start()
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="local.laptoplink")
+        self.api = None
+        self.info = {}
+
+    def do_activate(self):
+        win = self.props.active_window
+        if win:
+            win.present()
+            return
+        if not ensure_agent():
+            self.fatal("The agent did not start.\nTry: journalctl --user -u laptoplink-agent -n 30")
+            return
+        self.api = Api()
+        self.win = Adw.ApplicationWindow(application=self, title="LaptopLink", default_width=460, default_height=720)
+        self.toasts = Adw.ToastOverlay()
+        self.stack = Adw.ViewStack()
+        self.stack.add_titled_with_icon(self.phones_page(), "phones", "Phones", "phone-symbolic")
+        self.stack.add_titled_with_icon(self.pair_page(), "pair", "Pair", "view-grid-symbolic")
+        self.stack.add_titled_with_icon(self.share_page(), "share", "Share", "folder-download-symbolic")
+        bar = Adw.ViewSwitcherBar(stack=self.stack, reveal=True)
+        head = Adw.HeaderBar()
+        self.power = Gtk.Switch(valign=Gtk.Align.CENTER, active=True, tooltip_text="Phone link on/off")
+        self.power.connect("state-set", self.on_power)
+        head.pack_end(self.power)
+        view = Adw.ToolbarView(content=self.stack)
+        view.add_top_bar(head)
+        view.add_bottom_bar(bar)
+        self.toasts.set_child(view)
+        self.win.set_content(self.toasts)
+        self.win.present()
+        bg(lambda: self.api.call("/api/info"), lambda r, e: setattr(self, "info", r or {}))
+        self.refresh()
+        GLib.timeout_add_seconds(5, self.tick)
+
+    def fatal(self, msg):
+        d = Adw.MessageDialog(heading="LaptopLink", body=msg)
+        d.add_response("ok", "Close")
+        d.connect("response", lambda *_: self.quit())
+        self.hold()
+        d.present()
+
+    def toast(self, text):
+        self.toasts.add_toast(Adw.Toast(title=text))
+
+    def tick(self):
+        if self.win.is_visible() and self.stack.get_visible_child_name() == "phones":
+            self.refresh()
+        return True
+
+    def on_power(self, _sw, state):
+        # Switching off stops the agent, so this window can no longer talk to it.
+        if not state:
+            subprocess.run(["systemctl", "--user", "stop", UNIT])
+            self.toast("Phone link is off. Reopen LaptopLink to turn it on.")
+            GLib.timeout_add_seconds(2, self.quit)
+        return False
+
+    # ---- phones ----
+    def phones_page(self):
+        self.pl = Adw.PreferencesPage()
+        self.dev_group = Adw.PreferencesGroup(title="Paired phones")
+        self.unlock_row = Adw.SwitchRow(title="Unlock from phone", subtitle="Lets an approved phone unlock this laptop")
+        self.unlock_row.connect("notify::active", self.on_unlock)
+        g = Adw.PreferencesGroup(title="Security")
+        g.add(self.unlock_row)
+        self.pl.add(g)
+        self.pl.add(self.dev_group)
+        self._unlock_busy = False
+        return self.pl
+
+    def refresh(self):
+        def load():
+            return self.api.call("/api/v1/devices"), self.api.call("/api/v1/unlock")
+        bg(load, self.show_devices)
+
+    def show_devices(self, res, err):
+        if err:
+            self.toast(err)
+            return
+        devs, unlock = res
+        self._unlock_busy = True
+        self.unlock_row.set_active(bool(unlock.get("enabled")))
+        self._unlock_busy = False
+        for r in getattr(self, "_rows", []):
+            self.dev_group.remove(r)
+        self._rows = []
+        for d in devs:
+            if d.get("revoked_at"):
+                continue
+            row = Adw.ActionRow(title=d["name"], subtitle=("Online" if d.get("connected") else "Offline") + " · " + ", ".join(d.get("permissions") or ["no access"]))
+            b1 = Gtk.Button(label="Access", valign=Gtk.Align.CENTER)
+            b1.connect("clicked", lambda _b, d=d: self.edit_perms(d))
+            b2 = Gtk.Button(label="Revoke", valign=Gtk.Align.CENTER, css_classes=["destructive-action"])
+            b2.connect("clicked", lambda _b, d=d: self.revoke(d))
+            row.add_suffix(b1)
+            row.add_suffix(b2)
+            self.dev_group.add(row)
+            self._rows.append(row)
+        if not self._rows:
+            row = Adw.ActionRow(title="No phones paired", subtitle="Use the Pair tab")
+            self.dev_group.add(row)
+            self._rows.append(row)
+
+    def on_unlock(self, row, _p):
+        if self._unlock_busy:
+            return
+        bg(lambda: self.api.call("/api/v1/unlock", "POST", {"enabled": row.get_active()}), lambda r, e: self.toast(e or "Saved"))
+
+    def revoke(self, d):
+        dlg = Adw.MessageDialog(transient_for=self.win, heading="Revoke %s?" % d["name"], body="The phone is disconnected and must be paired again.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("go", "Revoke")
+        dlg.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
+        def resp(_d, r):
+            if r == "go":
+                bg(lambda: self.api.call("/api/v1/devices/%s/revoke" % d["id"], "POST"), lambda r, e: (self.toast(e or "Revoked"), self.refresh()))
+        dlg.connect("response", resp)
+        dlg.present()
+
+    def perm_checks(self, preset):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        checks = {}
+        for p in self.info.get("known_permissions", []):
+            c = Gtk.CheckButton(label=p, active=p in preset)
+            box.append(c)
+            checks[p] = c
+        return box, checks
+
+    def edit_perms(self, d):
+        box, checks = self.perm_checks(d.get("permissions") or [])
+        dlg = Adw.MessageDialog(transient_for=self.win, heading="Access for %s" % d["name"], body="shell and remote give full control of this laptop.")
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("save", "Save")
+        def resp(_d, r):
+            if r == "save":
+                perms = [p for p, c in checks.items() if c.get_active()]
+                bg(lambda: self.api.call("/api/v1/devices/%s/perms" % d["id"], "POST", {"permissions": perms}), lambda r, e: (self.toast(e or "Saved"), self.refresh()))
+        dlg.connect("response", resp)
+        dlg.present()
+
+    # ---- pairing ----
+    def pair_page(self):
+        page = Adw.PreferencesPage()
+        g = Adw.PreferencesGroup(title="Pair a new phone", description="Create a code, then scan it in the LaptopLink app. It works once and expires quickly.")
+        self.name_row = Adw.EntryRow(title="Phone name")
+        g.add(self.name_row)
+        page.add(g)
+        self.pair_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.pair_perms_group = Adw.PreferencesGroup(title="Access")
+        self.pair_perms_group.add(self.pair_box)
+        page.add(self.pair_perms_group)
+        self._pair_built = False
+        g2 = Adw.PreferencesGroup()
+        btn = Gtk.Button(label="Create QR code", css_classes=["suggested-action", "pill"], halign=Gtk.Align.CENTER)
+        btn.connect("clicked", self.make_qr)
+        g2.add(btn)
+        page.add(g2)
+        self.qr_pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, height_request=300)
+        g3 = Adw.PreferencesGroup()
+        g3.add(self.qr_pic)
+        page.add(g3)
+        self.stack.connect("notify::visible-child-name", self.build_pair_perms)
+        return page
+
+    def build_pair_perms(self, *_):
+        if self._pair_built or not self.info.get("known_permissions"):
+            return
+        self._pair_built = True
+        defaults = {"ping", "status", "unlock", "power", "media", "clipboard", "notifications", "files"}
+        box, self.pair_checks = self.perm_checks(defaults)
+        self.pair_box.append(box)
+
+    def make_qr(self, _b):
+        self.build_pair_perms()
+        name = self.name_row.get_text().strip()
+        if not name:
+            self.toast("Give the phone a name")
+            return
+        perms = [p for p, c in self.pair_checks.items() if c.get_active()]
+        def work():
+            p = self.api.call("/api/v1/pair", "POST", {"name": name, "perms": perms})
+            from urllib.parse import quote
+            return self.api.call("/api/qr?d=" + quote(p["payload"], safe=""), raw=True)
+        def done(png, err):
+            if err:
+                self.toast(err)
+                return
+            self.qr_pic.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
+            self.toast("Scan it with the phone app")
+        bg(work, done)
+
+    # ---- share ----
+    def share_page(self):
+        page = Adw.PreferencesPage()
+        g = Adw.PreferencesGroup(title="Send to phone", description="The phone gets a notification and saves the file.")
+        r = Adw.ActionRow(title="Send a file", activatable=True)
+        r.connect("activated", self.pick_send)
+        g.add(r)
+        self.link_row = Adw.EntryRow(title="Link to open on the phone")
+        self.link_row.set_show_apply_button(True)
+        self.link_row.connect("apply", self.send_link)
+        g.add(self.link_row)
+        page.add(g)
+        self.recv = Adw.PreferencesGroup(title="Received from phone")
+        page.add(self.recv)
+        self._recv_rows = []
+        self.stack.connect("notify::visible-child-name", lambda *_: self.stack.get_visible_child_name() == "share" and self.load_recv())
+        return page
+
+    def pick_send(self, *_):
+        dlg = Gtk.FileDialog()
+        def got(d, res):
+            try:
+                f = d.open_finish(res)
+            except GLib.Error:
+                return
+            path = f.get_path()
+            name = os.path.basename(path)
+            from urllib.parse import quote
+            def work():
+                with open(path, "rb") as fh:
+                    return self.api.call("/api/send/file?name=" + quote(name), "PUT", data=fh.read(), ctype="application/octet-stream")
+            bg(work, lambda r, e: self.toast(e or "Queued: " + name))
+        dlg.open(self.win, None, got)
+
+    def send_link(self, row):
+        url = row.get_text().strip()
+        bg(lambda: self.api.call("/api/send/link", "POST", {"url": url}), lambda r, e: (self.toast(e or "Link queued"), None if e else row.set_text("")))
+
+    def load_recv(self):
+        bg(lambda: self.api.call("/api/received"), self.show_recv)
+
+    def show_recv(self, res, err):
+        for r in self._recv_rows:
+            self.recv.remove(r)
+        self._recv_rows = []
+        if err:
+            self.toast(err)
+            return
+        files = res.get("files", res) if isinstance(res, dict) else res
+        for f in files or []:
+            row = Adw.ActionRow(title=f["name"], subtitle="%.1f MB" % (f.get("size", 0) / 1e6))
+            b = Gtk.Button(label="Open", valign=Gtk.Align.CENTER)
+            b.connect("clicked", lambda _b, n=f["name"]: subprocess.Popen(["xdg-open", os.path.join(self.info.get("inbox_dir", ""), n)]))
+            row.add_suffix(b)
+            self.recv.add(row)
+            self._recv_rows.append(row)
+        if not self._recv_rows:
+            row = Adw.ActionRow(title="Nothing received yet")
+            self.recv.add(row)
+            self._recv_rows.append(row)
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

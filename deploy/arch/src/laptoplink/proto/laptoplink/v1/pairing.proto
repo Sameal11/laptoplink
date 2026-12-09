@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+service Pairing {
+  // Token only, TLS only: the one call a client may make without a client certificate.
+  rpc Pair(PairRequest) returns (PairResponse);
+  // A paired device revokes itself ("forget this laptop"). Needs a valid client certificate.
+  rpc Revoke(Empty) returns (Ack);
+}
+
+message PairRequest {
+  string token = 1;                // from the QR code, single use, 2 minute lifetime
+  bytes csr_der = 2;               // PKCS#10 for the transport key (ECDSA P-256)
+  bytes approval_pubkey_der = 3;   // X.509 SubjectPublicKeyInfo of the approval key (ECDSA P-256)
+  string device_name = 4;
+}
+
+message PairResponse {
+  string device_id = 1;
+  bytes client_cert_der = 2;
+  bytes ca_cert_der = 3;
+  repeated string permissions = 4;
+}

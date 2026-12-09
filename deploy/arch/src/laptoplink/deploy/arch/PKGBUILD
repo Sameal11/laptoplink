@@ -1,0 +1,85 @@
+# Maintainer: <your name> <you@example.com>
+#
+# Local-build PKGBUILD: builds the working tree of this repository and installs
+#   /usr/bin/agentd  /usr/bin/agentctl  /usr/bin/laptoplink
+#   the systemd user service, the desktop entry and icon, the GNOME quick-settings
+#   extension and the PAM module.
+#
+#   cd deploy/arch && makepkg -si          (or: make package, from the repository root)
+#
+# `source` is empty on purpose: the sources are the checkout around this file.
+
+pkgname=laptoplink
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Control your laptop from your phone: unlock, files, media, screen, terminal (Tailscale + mTLS)'
+arch=('x86_64')
+url='https://example.invalid/laptoplink'   # placeholder
+license=('custom')                         # not chosen yet
+depends=('pam' 'tailscale' 'libnotify' 'libpulse' 'xdg-utils' 'python-gobject' 'gtk4' 'libadwaita')
+makedepends=('go' 'git')
+optdepends=(
+  'gnome-remote-desktop: the laptop screen in the app (VNC)'
+  'playerctl: media controls'
+  'wl-clipboard: clipboard sync'
+  'gnome-shell: the Quick Settings toggle (extension)'
+)
+install=laptoplink.install
+source=()
+sha256sums=()
+options=('!lto')
+
+_root() { cd "$startdir/../.." && pwd; }
+
+prepare() {
+  # Work on a copy so `go mod tidy` (which writes go.sum) does not touch your checkout.
+  local root; root="$(_root)"
+  rm -rf "$srcdir/laptoplink"
+  mkdir -p "$srcdir/laptoplink"
+  tar -C "$root" --exclude=./.git --exclude=./android --exclude=./bin --exclude='*.so' --exclude='*.o' -cf - . | tar -C "$srcdir/laptoplink" -xf -
+  cd "$srcdir/laptoplink"
+  (cd agent && go mod tidy)
+  (cd agentctl && go mod tidy)
+}
+
+build() {
+  cd "$srcdir/laptoplink"
+  export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  mkdir -p "$srcdir/out"
+  go build -C agent    -ldflags "-linkmode external" -o "$srcdir/out/agentd"   ./cmd/agentd
+  go build -C agentctl -ldflags "-linkmode external" -o "$srcdir/out/agentctl" ./cmd/agentctl
+  make -C pam CFLAGS="${CFLAGS}" LDFLAGS="${LDFLAGS}"
+}
+
+check() {
+  cd "$srcdir/laptoplink"
+  go test -C agent    ./...
+  go test -C agentctl ./...
+}
+
+package() {
+  cd "$srcdir/laptoplink"
+  install -Dm755 "$srcdir/out/agentd"   "$pkgdir/usr/bin/agentd"
+  install -Dm755 "$srcdir/out/agentctl" "$pkgdir/usr/bin/agentctl"
+  install -Dm755 deploy/bin/laptoplink  "$pkgdir/usr/bin/laptoplink"
+  install -Dm755 deploy/gtk/laptoplink-gtk "$pkgdir/usr/bin/laptoplink-gtk"
+
+  install -Dm755 pam/pam_laptoplink.so  "$pkgdir/usr/lib/security/pam_laptoplink.so"
+
+  install -d "$pkgdir/usr/lib/systemd/user"
+  sed 's|^ExecStart=.*|ExecStart=/usr/bin/agentd|' deploy/systemd/laptoplink-agent.service \
+    > "$pkgdir/usr/lib/systemd/user/laptoplink-agent.service"
+  chmod 644 "$pkgdir/usr/lib/systemd/user/laptoplink-agent.service"
+
+  install -Dm644 deploy/desktop/laptoplink.desktop "$pkgdir/usr/share/applications/laptoplink.desktop"
+  install -Dm644 deploy/desktop/laptoplink.svg     "$pkgdir/usr/share/icons/hicolor/scalable/apps/laptoplink.svg"
+
+  local ext="$pkgdir/usr/share/gnome-shell/extensions/laptoplink@local"
+  install -Dm644 "deploy/gnome-extension/laptoplink@local/metadata.json" "$ext/metadata.json"
+  install -Dm644 "deploy/gnome-extension/laptoplink@local/extension.js"  "$ext/extension.js"
+
+  install -Dm644 deploy/nftables/laptoplink.nft   "$pkgdir/usr/share/laptoplink/laptoplink.nft"
+  install -Dm644 deploy/pam/laptoplink            "$pkgdir/usr/share/laptoplink/pam-laptoplink"
+  install -Dm644 deploy/config.example.toml       "$pkgdir/usr/share/laptoplink/config.example.toml"
+}

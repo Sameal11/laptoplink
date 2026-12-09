@@ -1,0 +1,56 @@
+#!/usr/sbin/nft -f
+# laptoplink firewall: a second layer on top of binding services to tailscale0.
+#
+# Accepts the agent port, SSH, RDP and the KDE Connect/GSConnect range only on
+# the Tailscale interface (and loopback), and drops them on every other
+# interface. Everything else is untouched (policy accept), so this cannot lock
+# you out of unrelated services.
+#
+# gnome-remote-desktop listens on 3389 and 5900 (VNC) on all interfaces, so this file is what
+# keeps RDP Tailscale-only. If your agent port is not 7443, change it below.
+#
+# Check syntax (no changes made):   sudo nft -c -f deploy/nftables/laptoplink.nft
+# Load now:                         sudo nft -f deploy/nftables/laptoplink.nft
+# Remove:                           sudo nft delete table inet laptoplink
+#
+# Persistent loading on Arch: nftables.service loads /etc/nftables.conf at boot.
+#   sudo install -m 644 deploy/nftables/laptoplink.nft /etc/laptoplink.nft
+#   add the line   include "/etc/laptoplink.nft"   to /etc/nftables.conf
+#   sudo systemctl enable --now nftables.service
+# Do not `flush ruleset` in nftables.conf if tailscaled or Docker add tables of
+# their own. Test that the rules survive a reboot (`sudo nft list table inet laptoplink`).
+# Loading this file twice is safe: it recreates its own table only.
+
+define trusted_ifaces = { "tailscale0", "lo" }
+
+# Recreate the table so reloading is idempotent.
+add table inet laptoplink
+delete table inet laptoplink
+
+table inet laptoplink {
+	# agent 7443, ssh 22, rdp 3389, vnc 5900 (in-app desktop), KDE Connect 1714-1764
+	set guarded_tcp {
+		type inet_service
+		flags interval
+		elements = { 22, 3389, 5900, 7443, 1714-1764 }
+	}
+
+	# KDE Connect / GSConnect range
+	set guarded_udp {
+		type inet_service
+		flags interval
+		elements = { 1714-1764 }
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+
+		# Only Tailscale and loopback may reach the guarded ports.
+		iifname $trusted_ifaces tcp dport @guarded_tcp accept
+		iifname $trusted_ifaces udp dport @guarded_udp accept
+
+		# Everyone else, on every other interface, is dropped.
+		tcp dport @guarded_tcp drop
+		udp dport @guarded_udp drop
+	}
+}

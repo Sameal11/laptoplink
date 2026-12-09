@@ -1,0 +1,39 @@
+# Copy to ~/.config/laptoplink/config.toml. Every key is optional; these are the defaults.
+
+[agent]
+port = 7443
+interface = "tailscale0"      # the agent binds to this interface's IPv4 address, never 0.0.0.0
+# listen = "100.x.y.z"        # override the bind address (testing only)
+# hostname = "arch-laptop"    # name in certificates and the QR code; default: Tailscale MagicDNS name
+# extra_sans = []
+default_permissions = ["ping", "status", "unlock", "power", "media", "clipboard", "notifications", "files"]
+
+[unlock]
+enabled = true
+timeout_seconds = 10
+
+[files]
+allow       = ["~/Desktop", "~/Documents", "~/Downloads", "~/Music", "~/Pictures"]
+sensitive   = ["~/Documents/Private"]    # fingerprint needed for each access
+deny        = ["~/.ssh", "~/.gnupg", "~/.config", "~/.local/share/laptoplink"]
+read_only   = true                       # uploads then need the files:write permission per device
+max_file_mb = 512
+# When does browsing/downloading from the allowed folders need a fingerprint?
+#   "locked" = only while the screen is locked (default), "always" = every time, "never" = never.
+# Sensitive folders and uploads always need one.
+approval    = "locked"
+
+[remote]
+vnc_addr   = "127.0.0.1:5900"
+manage_vnc = true     # VNC is switched on only while the phone has the screen open
+
+[inbox]
+dir        = "~/Downloads/LaptopLink"   # files sent from the phone are saved here, only here
+open_links = true                       # open links sent from the phone in your browser
+
+# Saved commands: only these can be run, never free-form input.
+# [[commands]]
+# name = "Lock screen"
+# description = "Lock the session"
+# exec = ["loginctl", "lock-session"]
+# safe = true                            # false = fingerprint needed

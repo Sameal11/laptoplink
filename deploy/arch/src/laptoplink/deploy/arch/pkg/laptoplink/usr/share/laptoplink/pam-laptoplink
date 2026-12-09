@@ -1,0 +1,36 @@
+# laptoplink PAM snippet. NOT ENABLED BY DEFAULT: every active line below is
+# commented out. This file is a reference to copy a line from; it is not meant
+# to be installed into /etc/pam.d/ as is.
+#
+# WARNING: a mistake in PAM can lock you out of the laptop. Before editing:
+#   1. Open a root shell on another TTY (Ctrl+Alt+F3, log in as root) and keep it
+#      open the whole time. Have an Arch live USB ready.
+#      See docs/recovery-runbook.md for the exact recovery commands.
+#   2. Install the module first:  sudo make -C pam install
+#   3. Edit ONE file, add ONE line, do not remove or reorder existing lines.
+#   4. Test with pamtester BEFORE relying on it (needs the `pamtester` package):
+#        pamtester gdm-password "$USER" authenticate
+#      Only the pamtester run is safe to repeat; logging out to test is not.
+#      pamtester talks to your real PAM stack and, on a `sufficient` line, a
+#      phone approval alone will make it succeed. Do not run it on a machine
+#      where the phone is not yours.
+#   5. Emergency off switch (no root needed): `agentctl unlock disable`; the agent
+#      then answers UNAVAILABLE at once and PAM falls through to the password.
+#
+# Mode 1: convenience unlock (recommended while developing).
+# Phone approval alone unlocks; anything else (no phone, timeout, refusal) falls
+# through to the next line, the password prompt. A bug cannot lock you out.
+# Put it BEFORE the existing "auth ... pam_unix.so"/"system-auth" line in
+# /etc/pam.d/gdm-password (the GNOME lock screen uses this service too):
+#
+#auth  sufficient  pam_laptoplink.so  timeout=10
+#
+# Mode 2: second factor. Password AND phone are both needed.
+# Put it AFTER the password line. Use only once recovery has been tested.
+# If the phone is unreachable you cannot log in with the password alone, so
+# this line is what can lock you out.
+#
+#auth  required    pam_laptoplink.so  timeout=10
+#
+# Module options: timeout=N (seconds to wait for the phone, default 10, 1..30),
+# debug (extra syslog detail), socket=/path (tests only).

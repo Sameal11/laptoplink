@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+// Remote desktop and terminal, carried inside the paired, fingerprint-protected channel.
+service Remote {
+  // A byte tunnel to the laptop's local VNC server (gnome-remote-desktop). Needs the "remote"
+  // permission and a fingerprint. The first reply carries the VNC password.
+  rpc Desktop(stream TunnelIn) returns (stream DesktopOut);
+
+  // A shell on the laptop in a pseudo-terminal. Needs the "shell" permission and a fingerprint.
+  rpc Shell(stream ShellIn) returns (stream ShellOut);
+}
+
+message TunnelIn {
+  bytes data = 1;
+}
+
+message DesktopOut {
+  oneof msg {
+    string password = 1;   // sent once, first
+    bytes data = 2;
+  }
+}
+
+message ShellIn {
+  oneof msg {
+    ShellStart start = 1;  // must be the first message
+    bytes data = 2;        // keystrokes
+  }
+}
+
+message ShellStart {
+  uint32 rows = 1;
+  uint32 cols = 2;
+}
+
+message ShellOut {
+  bytes data = 1;
+  bool exited = 2;
+  int32 exit_code = 3;
+}

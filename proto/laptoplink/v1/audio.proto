@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+// System volume, mute and the default output and input devices (PipeWire / PulseAudio via pactl).
+service Audio {
+  rpc GetState(Empty) returns (AudioState);
+  rpc SetVolume(AudioVolume) returns (AudioState);
+  rpc SetMute(AudioMute) returns (AudioState);
+  rpc SetDefault(AudioDefault) returns (AudioState);
+}
+
+message AudioDevice {
+  string name = 1;
+  string description = 2;
+  double volume = 3;      // 0.0 to 1.0 is 0 to 100 percent; up to 1.5 is allowed
+  bool muted = 4;
+  bool is_default = 5;
+}
+
+message AudioState {
+  repeated AudioDevice outputs = 1;
+  repeated AudioDevice inputs = 2;
+}
+
+message AudioVolume {
+  bool input = 1;         // false = speakers/headphones, true = microphone
+  string name = 2;        // empty = the default device
+  double volume = 3;
+}
+
+message AudioMute {
+  bool input = 1;
+  string name = 2;
+  bool muted = 3;
+}
+
+message AudioDefault {
+  bool input = 1;
+  string name = 2;
+}

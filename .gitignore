@@ -1,0 +1,12 @@
+bin/
+*.so
+pam/test/test_request
+*.jks
+*.keystore
+.env
+*.key
+*.crt
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

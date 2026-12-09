@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+message Empty {}
+
+message Ack {
+  bool ok = 1;
+  string message = 2;
+}

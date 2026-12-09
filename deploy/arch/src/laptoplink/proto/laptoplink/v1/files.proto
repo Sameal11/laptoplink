@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+service Files {
+  rpc Roots(Empty) returns (RootList);
+  rpc List(ListRequest) returns (ListReply);                  // sensitive roots need approval
+  rpc Download(DownloadRequest) returns (stream FileChunk);   // sensitive roots need approval
+  rpc Upload(stream UploadChunk) returns (UploadReply);       // always needs approval and a write grant
+}
+
+message Root {
+  string name = 1;
+  string path = 2;        // absolute path on the laptop
+  bool sensitive = 3;
+  bool writable = 4;
+}
+
+message RootList {
+  repeated Root roots = 1;
+}
+
+message ListRequest {
+  string path = 1;
+}
+
+message FileEntry {
+  string name = 1;
+  bool is_dir = 2;
+  int64 size = 3;
+  int64 mtime_unix = 4;
+}
+
+message ListReply {
+  string path = 1;
+  repeated FileEntry entries = 2;
+}
+
+message DownloadRequest {
+  string path = 1;
+  int64 offset = 2;
+}
+
+message FileChunk {
+  bytes data = 1;
+  int64 total_size = 2;   // set on the first chunk
+}
+
+message UploadHeader {
+  string path = 1;        // destination, absolute, inside an allowed root
+  bool overwrite = 2;
+  int64 size = 3;         // declared size, checked against max_file_mb
+}
+
+message UploadChunk {
+  oneof msg {
+    UploadHeader header = 1;   // must be the first message
+    bytes data = 2;
+  }
+}
+
+message UploadReply {
+  string path = 1;
+  int64 bytes_written = 2;
+}

@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package laptoplink.v1;
+
+import "laptoplink/v1/common.proto";
+
+option go_package = "github.com/Sameal11/laptoplink/agent/gen/laptoplink/v1;laptoplinkv1";
+option java_package = "dev.you.laptoplink.proto";
+option java_multiple_files = true;
+
+// Fingerprint-signed proofs. See docs/pairing-protocol.md for the exact bytes that are signed.
+service Auth {
+  // The phone keeps this stream open and receives an event whenever the laptop asks to be unlocked.
+  rpc Subscribe(Empty) returns (stream ChallengeEvent);
+  // The phone answers an unlock challenge with a signature, or denies it.
+  rpc Respond(ChallengeResponse) returns (Ack);
+  // Ask for a nonce to sign before calling a sensitive method. The signature goes in call metadata.
+  rpc BeginApproval(ApprovalRequest) returns (ApprovalChallenge);
+}
+
+message ChallengeEvent {
+  bytes nonce = 1;          // 32 random bytes
+  int64 expires_unix = 2;   // 30 seconds after creation
+  string session_id = 3;
+  string hostname = 4;      // shown in the prompt: "Unlock <hostname>?"
+}
+
+message ChallengeResponse {
+  bytes nonce = 1;
+  bytes signature_der = 2;  // ASN.1 DER ECDSA signature, SHA256withECDSA
+  bool denied = 3;          // the user cancelled; signature_der is empty
+}
+
+message ApprovalRequest {
+  string method = 1;        // full gRPC method, e.g. "/laptoplink.v1.System/Poweroff"
+}
+
+message ApprovalChallenge {
+  bytes nonce = 1;
+  int64 expires_unix = 2;
+  string session_id = 3;
+  string method = 4;
+}

@@ -1,0 +1,29 @@
+post_install() {
+  cat <<'EOF'
+
+==> LaptopLink is installed. As your normal user (not root):
+
+      laptoplink enable                 # start the agent now and at every login
+      laptoplink                        # open the Control Center (pair a phone, files, settings)
+
+    Quick Settings toggle (GNOME): log out and in once, then run
+      gnome-extensions enable laptoplink@local
+    and use the new LaptopLink tile next to Wi-Fi and Bluetooth.
+
+    Optional config: mkdir -p ~/.config/laptoplink && cp /usr/share/laptoplink/config.example.toml ~/.config/laptoplink/config.toml
+    Phone unlock on the lock screen (PAM) is NOT enabled automatically: see docs/SETUP.md part 4.3.
+    Firewall rules: /usr/share/laptoplink/laptoplink.nft
+
+EOF
+  gtk-update-icon-cache -q -t -f usr/share/icons/hicolor 2>/dev/null || true
+}
+
+post_upgrade() {
+  echo "==> LaptopLink updated. Restart the agent: systemctl --user restart laptoplink-agent"
+  gtk-update-icon-cache -q -t -f usr/share/icons/hicolor 2>/dev/null || true
+}
+
+post_remove() {
+  gtk-update-icon-cache -q -t -f usr/share/icons/hicolor 2>/dev/null || true
+  echo "==> Your data stays in ~/.local/share/laptoplink and ~/.config/laptoplink. Remove /etc/pam.d lines for pam_laptoplink.so if you added any."
+}

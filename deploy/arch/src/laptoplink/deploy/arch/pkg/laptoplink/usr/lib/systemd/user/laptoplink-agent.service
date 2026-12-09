@@ -1,0 +1,33 @@
+# Laptoplink agent: systemd USER unit.
+#
+# Install (development, binary in ~/.local/bin; see `make install`):
+#   mkdir -p ~/.config/systemd/user ~/.local/bin
+#   cp deploy/systemd/laptoplink-agent.service ~/.config/systemd/user/
+#   install -m 755 bin/agentd ~/.local/bin/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now laptoplink-agent.service
+#   journalctl --user -u laptoplink-agent -f
+#
+# The Arch package installs this file to /usr/lib/systemd/user/ with
+# ExecStart rewritten to /usr/bin/agentd.
+#
+# Hardening: only NoNewPrivileges is set, on purpose. The agent needs your
+# GNOME session (D-Bus, wl-clipboard, loginctl) and writes under ~/.local/share
+# and $XDG_RUNTIME_DIR. Add further options (ProtectSystem=, PrivateTmp=,
+# RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK, ...) ONE AT A
+# TIME and re-test pairing, unlock and the plugins after each (guide section 13).
+# A user service cannot be ordered after system units such as tailscaled, so the
+# agent itself retries binding to the tailscale0 address until it exists.
+
+[Unit]
+Description=Laptoplink agent
+After=network-online.target graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/agentd
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

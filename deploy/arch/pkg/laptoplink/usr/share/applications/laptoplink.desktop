@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=LaptopLink
+GenericName=Phone link
+Comment=Control Center for your phone: devices, pairing, file sharing
+Exec=laptoplink-gtk
+Icon=laptoplink
+Terminal=false
+Categories=Utility;Network;
+Keywords=phone;unlock;remote;files;kdeconnect;
+StartupNotify=false
+Actions=Pair;On;Off;
+
+[Desktop Action Pair]
+Name=Pair a new phone
+Exec=laptoplink pair
+
+[Desktop Action On]
+Name=Turn phone link on
+Exec=laptoplink on
+
+[Desktop Action Off]
+Name=Turn phone link off
+Exec=laptoplink off

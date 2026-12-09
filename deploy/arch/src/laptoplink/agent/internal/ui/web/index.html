@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaptopLink Control Center</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true"></span><h1>LaptopLink</h1><span id="ver" class="muted"></span></div>
+  <div id="summary" class="chips"></div>
+</header>
+<nav id="tabs" role="tablist">
+  <button role="tab" data-tab="devices" class="active">Devices</button>
+  <button role="tab" data-tab="pair">Pair a phone</button>
+  <button role="tab" data-tab="share">File sharing</button>
+  <button role="tab" data-tab="settings">Settings</button>
+  <button role="tab" data-tab="activity">Activity</button>
+</nav>
+<main>
+  <div id="banner" class="banner" hidden></div>
+  <section id="devices" class="panel active"></section>
+  <section id="pair" class="panel"></section>
+  <section id="share" class="panel"></section>
+  <section id="settings" class="panel"></section>
+  <section id="activity" class="panel"></section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
